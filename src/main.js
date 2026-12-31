@@ -2,10 +2,15 @@ import { createClient } from '@supabase/supabase-js';
 import './style.css';
 
 const $ = (s) => document.querySelector(s);
-const envReady = import.meta.env.VITE_SUPABASE_URL && import.meta.env.VITE_SUPABASE_ANON_KEY
-  && !import.meta.env.VITE_SUPABASE_URL.includes('YOUR_PROJECT');
+const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
+  ?.replace(/\/+$/, '')
+  .replace(/\/rest\/v1$/, '');
+
+const envReady = supabaseUrl && import.meta.env.VITE_SUPABASE_ANON_KEY
+  && !supabaseUrl.includes('YOUR_PROJECT');
+
 const supabase = envReady
-  ? createClient(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_ANON_KEY)
+  ? createClient(supabaseUrl, import.meta.env.VITE_SUPABASE_ANON_KEY)
   : null;
 
 const state = {
