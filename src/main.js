@@ -2,15 +2,10 @@ import { createClient } from '@supabase/supabase-js';
 import './style.css';
 
 const $ = (s) => document.querySelector(s);
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
-  ?.replace(/\/+$/, '')
-  .replace(/\/rest\/v1$/, '');
-
-const envReady = supabaseUrl && import.meta.env.VITE_SUPABASE_ANON_KEY
-  && !supabaseUrl.includes('YOUR_PROJECT');
-
+const envReady = import.meta.env.VITE_SUPABASE_URL && import.meta.env.VITE_SUPABASE_ANON_KEY
+  && !import.meta.env.VITE_SUPABASE_URL.includes('YOUR_PROJECT');
 const supabase = envReady
-  ? createClient(supabaseUrl, import.meta.env.VITE_SUPABASE_ANON_KEY)
+  ? createClient(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_ANON_KEY)
   : null;
 
 const state = {
@@ -76,7 +71,7 @@ async function joinRoom(roomCode){
   const {data:updated,error:upErr}=await supabase.from('rooms').update({guest_name:state.nickname,status:'setup'}).eq('id',data.id).is('guest_name',null).select().single();
   if(upErr || !updated){ notice('Не удалось подключиться. Возможно, место уже занято.'); return; }
   state.room=updated; state.player='guest'; state.board=emptyBoard(); state.placed=[]; state.phase='setup';
-  subscribe(); renderRoom();
+  subscribe(); renderSetup();
 }
 function subscribe(){
   if(state.channel) supabase.removeChannel(state.channel);
@@ -88,8 +83,10 @@ function subscribe(){
 function syncRoom(){
   if(!state.room) return;
   if(state.room.status==='finished') recordResult();
-  if(state.room.status==='playing' || state.room.status==='finished') renderGame();
-  else renderRoom();
+  if(state.room.status==='playing' || state.room.status==='finished') { state.phase='game'; renderGame(); }
+  else if(state.room.status==='setup' && !state.room[(state.player==='host'?'host':'guest')+'_board']) {
+    if(state.phase!=='setup') { state.phase='setup'; state.board=emptyBoard(); state.placed=[]; renderSetup(); }
+  } else renderRoom();
 }
 function recordResult(){
   if(state.resultRecorded || !state.room || state.room.status!=='finished') return;
@@ -108,7 +105,7 @@ function renderRoom(){
     ${opponent ? `<button class="primary wide" id="setup">ПЕРЕЙТИ К РАССТАНОВКЕ ФЛОТА →</button>` : `<div class="waiting"><span class="pulse"></span> ОЖИДАЕМ ВТОРОГО КАПИТАНА</div>`}</div></main>`;
   $('#home').onclick=e=>{e.preventDefault();location.reload()};
   $('#copy').onclick=()=>navigator.clipboard.writeText(state.room.code).then(()=>notice('Код скопирован'));
-  if(opponent) $('#setup').onclick=()=>{state.phase='setup';renderSetup()};
+  if(opponent) $('#setup').onclick=()=>{state.phase='setup';state.board=emptyBoard();state.placed=[];renderSetup()};
 }
 function renderSetup(){
   const remaining=ships.length-state.placed.length;
@@ -157,7 +154,7 @@ async function submitReady(){
   const {data,error}=await supabase.from('rooms').update(update).eq('id',state.room.id).select().single();
   if(error){notice(error.message);return;}
   state.room=data;
-  if(data.status==='playing')renderGame();else {notice('Флот готов. Ждём соперника.');renderRoom();}
+  if(data.status==='playing'){state.phase='game';renderGame();}else {state.phase='waiting-ready';notice('Флот готов. Ждём соперника.');renderRoom();}
 }
 function renderGame(){
   const myTurn=state.room.turn===state.player;
@@ -193,7 +190,8 @@ async function fire(idx){
   shots.push({i:idx,hit});
   const allHits=shots.filter(s=>s.hit).length;
   const finished=allHits===20;
-  const update=state.player==='host'?{host_shots:shots,turn:'guest'}:{guest_shots:shots,turn:'host'};
+  const nextTurn = hit ? state.player : (state.player==='host'?'guest':'host');
+  const update=state.player==='host'?{host_shots:shots,turn:nextTurn}:{guest_shots:shots,turn:nextTurn};
   if(finished)update.status='finished';
   const {data,error}=await supabase.from('rooms').update(update).eq('id',state.room.id).eq('turn',state.player).select().single();
   if(error||!data){notice('Ход не прошёл. Обновите страницу и попробуйте снова.');return;}
